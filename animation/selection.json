@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "profile_id": "syncarena-walkers",
+  "states": ["idle","walking-forward","walking-away","walking-left","walking-right","waving","typing"],
+  "approved_props": ["keyboard"], "archetype": "humanoid",
+  "anatomy_policy": "error"
+}

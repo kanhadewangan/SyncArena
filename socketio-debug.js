@@ -1,6 +1,3 @@
-const fs = require('fs');
-const path = require('path');
-
 // Session store to track active sessions
 class SessionStore {
   constructor() {
@@ -62,13 +59,15 @@ function createSocketIOMiddleware(sessionStore) {
 
     // Handle disconnections
     onDisconnect: (socket, reason) => {
-      // Don't immediately delete; let cleanup handle it
-      // This allows brief reconnects within timeout window
+      // Retain sessions for transient network failures only.
+      if (['client disconnect','client namespace disconnect','server namespace disconnect'].includes(reason)) {
+        sessionStore.delete(socket.id);
+      }
     }
   };
 }
 
-module.exports = {
+export {
   SessionStore,
   createSocketIOMiddleware
 };

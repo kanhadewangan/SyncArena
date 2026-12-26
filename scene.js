@@ -1,3 +1,16 @@
+import {officeGuide} from './public/office-guide.js';
+import {nearbySeat} from './public/office.js';
+import {worldSize} from './public/world.js';
+import {waveDuration} from './public/motion.js';
+import {companion} from './public/dog.js';
+import {street} from './public/street.js';
+import {atCounter,nearbyDog} from './public/world.js';
+import {createCafe} from './public/cafe.js';
+import {bindChat} from './public/chat.js';
+import {workspacePanel} from './public/workspace.js';
+import {createControls} from './public/controls.js';
+import { actor, paintTown } from './public/art.js';
+import { width, height, bots, worlds } from './public/world.js';
 
 let socket = null;
 // Socket will be initialized in initializeWithRoom()
@@ -12,10 +25,7 @@ export class Scene extends Phaser.Scene {
         this.myPlayer = null;
         this.roomName = null;
         
-        // Movement optimization
-        this.lastSentPosition = { x: 0, y: 0 };
-        this.movementThrottle = 0;
-        this.MOVEMENT_SEND_RATE = 60;
+        this.lastDirection={dx:0,dy:0,time:0};
 
         // WebRTC state
         this.localStream = null;
@@ -27,39 +37,39 @@ export class Scene extends Phaser.Scene {
         this.chatListenerSetup = false;
     }
 
-    preload() {
-        this.load.image("background", "public/lands.png");
-        this.load.image("character", "public/character.png");
-        this.load.image("character1", "public/character.png");
-        this.load.image("character2", "public/character2.png");
-        this.load.image("character3", "public/character3.png");
-        this.load.image("character4", "public/character4.png");
-        // Only preload available character sprites
-        this.load.audio("bg", "public/bg.mp3");
+    preload(){
+        this.load.image('office-plan','public/office.png');
+        this.load.image('Restaurant','public/restaurant.png');
+        this.load.image('atlas','public/worlds.png');
     }
 
     create() {
-        const h = this.scale.height;
-        const w = this.scale.width;
+        for(const world of worlds){
+            const preview = paintTown(this,world);
+            const input = document.querySelector('input[value="'+world+'"]');
+            input.after(preview);
+        }
+        this.worldName = 'Seaside';
+        this.map = this.add.image(0,0,this.worldName).setOrigin(0);
+        const camera = this.cameras.main;
+        camera.setBounds(0,0,width,height).centerOn(width/2,height/2);
+        const resize = size => {
+            const mapSize=worldSize(this.worldName);
+            camera.setBounds(0,0,mapSize.width,mapSize.height);
+            camera.setZoom(Math.max(1.3,size.width/mapSize.width,size.height/mapSize.height));
+        };
+        this.resizeCamera=resize;
+        resize(this.scale);
+        this.scale.on('resize',resize);
+        // Phaser's cursor preset captures Space globally, including in text fields.
+        const {UP,DOWN,LEFT,RIGHT}=Phaser.Input.Keyboard.KeyCodes;
+        this.keys=this.input.keyboard.addKeys({up:UP,down:DOWN,left:LEFT,right:RIGHT},false);
+        this.wasd = this.input.keyboard.addKeys('W,A,S,D',false);
+        this.walkers = bots.map(({name,route},i) =>
+            actor(this,{x:route[0][0],y:route[0][1],slot:20+i},name+' · BOT',false,true));
 
-        // Background - centered and scaled to fit screen
-        const background = this.add.image(w /2, h /2, "background");
-        background.setDisplaySize(w, h);
 
-        // Set up physics world
-        this.physics.world.setBounds(0, 0, w, h);
-
-        // Arrow keys for movement
-        this.keys = this.input.keyboard.addKeys({
-            up: Phaser.Input.Keyboard.KeyCodes.UP,
-            down: Phaser.Input.Keyboard.KeyCodes.DOWN,
-            left: Phaser.Input.Keyboard.KeyCodes.LEFT,
-            right: Phaser.Input.Keyboard.KeyCodes.RIGHT
-        });
-
-        // Music
-        const music = this.sound.add("bg", { loop: true, volume: 0.1 });
-        // music.play();
+        this.dogs=bots.flatMap((bot,i)=>bot.dog?[companion(this,this.walkers[i],bot.dog)]:[]);
 
         // Wait for room selection before connecting
         if (window.selectedRoom) {
@@ -72,26 +82,11 @@ export class Scene extends Phaser.Scene {
             }, { once: true });
         }
 
-        // Fallback: Create a temporary player if no room selected in 10 seconds
-        setTimeout(() => {
-            if (!this.myPlayer && !this.roomName) {
-                console.log('No room selected, creating offline player');
-                this.createFallbackPlayer(w, h);
-            }
-        }, 10000);
     }
 
     initializeWithRoom(roomName) {
         this.roomName = roomName;
-        console.log(`Initializing with room: ${roomName}`);
-
-        // Use localhost for development, remote for production
-        const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        const socketUrl = isLocalhost ? "https://api-sync.duckdns.org/" : "https://synarena-api.duckdns.org";
-        console.log(`Connecting to socket server: ${socketUrl}`);
-        
-        socket = io(socketUrl, {
-            query: { room: roomName },
+        socket = io({
             reconnection: true,
             reconnectionDelay: 1000,
             reconnectionDelayMax: 5000,
@@ -101,6 +96,22 @@ export class Scene extends Phaser.Scene {
         // Make socket available globally for other methods
         this.socket = socket;
 
+        this.cafe=createCafe(this,socket);
+        this.cafe.setWorld(null);
+        this.controls=createControls(()=>{
+            if(this.myPlayer && atCounter(this.worldName,this.myPlayer.target)) return this.cafe.show();
+            if(this.myPlayer) socket.emit('action');
+        });
+        socket.on('pet',({id,index,unlocked,inside})=>{
+            if(Boolean(inside)!==(this.worldName==='Restaurant')) return;
+            this.dogs[index].greet(this.time.now);
+            if(unlocked && id===this.myPlayerId) this.showNotification('Both pups love you! Paw badge earned for this visit.','join');
+        });
+        socket.on('wave',id=>{
+            const actor=id===this.myPlayerId ? this.myPlayer : this.players.get(id);
+            if(actor) actor.waveUntil=this.time.now+waveDuration;
+        });
+        this.workspace=workspacePanel(this,socket);
         this.setupSocketListeners();
         this.setupChat();
 
@@ -108,40 +119,19 @@ export class Scene extends Phaser.Scene {
         this.createVideoControls();
         this.setupWebRTCSignaling();
 
-        // Fallback player if socket doesn't connect
-        setTimeout(() => {
-            if (!this.myPlayer) {
-                this.createFallbackPlayer(this.scale.width, this.scale.height);
-            }
-        }, 5000);
-    }
-
-    createFallbackPlayer(w, h) {
-        this.myPlayer = this.physics.add.sprite(w / 2, h / 2, "character");
-        this.myPlayer.setScale(0.1); // Smaller character
-        this.myPlayer.setCollideWorldBounds(true);
-        
-        this.cameras.main.startFollow(this.myPlayer);
-        this.cameras.main.setBounds(0, 0, this.scale.width, this.scale.height);
+        socket.on('connect_error', () => {
+            document.querySelector('#connection').textContent = 'Reconnecting…';
+        });
     }
 
     // Simple on-screen notification
     showNotification(text, type = 'info') {
         const color = type === 'join' ? '#4caf50' : (type === 'leave' ? '#f44336' : '#2196f3');
-        const notif = this.add.text(this.cameras.main.midPoint.x, 50, text, {
-            fontSize: '18px',
-            backgroundColor: color,
-            color: '#fff',
-            padding: { x: 10, y: 6 }
-        }).setOrigin(0.5);
-        
-        this.tweens.add({
-            targets: notif,
-            alpha: { from: 1, to: 0 },
-            duration: 2500,
-            ease: 'Linear',
-            onComplete: () => notif.destroy()
-        });
+        const notif = document.createElement('div');
+        notif.textContent = text;
+        notif.style.cssText = 'position:fixed;top:95px;left:50%;transform:translateX(-50%);padding:6px 10px;color:white;font:14px monospace;background:'+color;
+        document.body.appendChild(notif);
+        setTimeout(()=>notif.remove(),2200);
     }
 
     // Setup chat system
@@ -176,30 +166,7 @@ export class Scene extends Phaser.Scene {
             chatToggle.classList.remove('active');
         });
 
-        // Send chat message
-        const sendMessage = () => {
-            const message = chatInput.value.trim();
-            if (message && socket) {
-                socket.emit('chatMessage', message);
-                chatInput.value = '';
-            }
-        };
-
-        chatSend.addEventListener('click', sendMessage);
-
-        chatInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                sendMessage();
-            }
-        });
-
-        chatInput.addEventListener('focus', () => {
-            this.input.keyboard.enabled = false;
-        });
-
-        chatInput.addEventListener('blur', () => {
-            this.input.keyboard.enabled = true;
-        });
+        bindChat(chatInput,chatSend,socket,document.getElementById('chat-scope'));
 
         // Listen for incoming chat messages - ONLY ONCE
         if (socket) {
@@ -236,7 +203,7 @@ export class Scene extends Phaser.Scene {
 
             const playerName = document.createElement('span');
             playerName.className = 'player-name';
-            playerName.textContent = data.playerName + ': ';
+            playerName.textContent = (data.area?'['+data.area+'] ':'')+data.playerName+': ';
             playerName.style.cssText = isVideoChat ? 'color:#ff2d2d;' : '';
 
             const messageText = document.createElement('span');
@@ -311,55 +278,57 @@ export class Scene extends Phaser.Scene {
     setupSocketListeners() {
         if (!socket) return;
 
-        socket.on("connect", () => {
-            console.log('Connected to server, joining room:', this.roomName);
-            // Send join request with room name
-            socket.emit("joinRoom", { room: this.roomName });
-            
-            setTimeout(() => {
-                socket.emit("getRoomStatus");
-            }, 1000);
-        });
-        
-        socket.on("roomStatus", (data) => {
-            console.log('Room status:', data);
-        });
-
+        const status = document.querySelector('#connection');
+        socket.on("connect", () => socket.emit("joinRoom", {room:this.roomName, world:window.selectedWorld,name:window.playerName}));
         socket.on("disconnect", () => {
-            console.log('Disconnected from server');
+            this.cafe.setWorld(null);
+            this.dogs.forEach(dog=>dog.hide());
+            this.exitSign?.destroy();
+            this.street?.destroy();
+            this.street=null;
+            this.guide?.destroy();
+            this.guide=null;
+            this.workspace.close();
+            this.cameras.main.stopFollow();
+            this.myPlayer?.destroy();
+            this.myPlayer = null;
+            document.body.classList.remove('near-lower-desk');
+            this.players.forEach(p => p.destroy());
+            this.players.clear();
+            this.updatePlayerCount(0);
+            status.textContent = 'Disconnected';
         });
-
-        socket.on("roomError", (data) => {
-            console.error('Room error:', data.message);
-            this.showNotification(data.message, 'leave');
+        socket.on('ticket',ticket=>{
+            this.coins=ticket.coins;
+            this.street?.ticket(ticket);
         });
-
-        // When we join the game
-        socket.on("playerJoined", (data) => {
+        socket.on("playerJoined", data => {
+            this.waitForRelease=false;
             this.myPlayerId = data.playerId;
-            
-            this.updatePlayerCount(data.allPlayers.length);
-            
-            this.myPlayer = this.physics.add.sprite(data.playerData.x, data.playerData.y, data.playerData.character);
-            this.myPlayer.setScale(0.1); // Smaller character
-            this.myPlayer.setCollideWorldBounds(true);
-            
-            this.cameras.main.startFollow(this.myPlayer);
-            this.cameras.main.setBounds(0, 0, this.scale.width, this.scale.height);
-            
-            const otherPlayers = data.allPlayers.filter(p => p.id !== this.myPlayerId);
-            
-            otherPlayers.forEach(playerData => {
-                this.addOtherPlayer(playerData);
+            this.worldName = window.selectedWorld = data.world;
+            const size=worldSize(data.world);
+            this.map.setTexture(data.world).setDisplaySize(size.width,size.height);
+            this.resizeCamera(this.scale);
+            this.coins=data.playerData.coins;
+            if(data.cars) this.street=street(this,data.cars,data.signal,data.playerData.coins);
+            this.workspace.join(data.world,data.setups);
+            this.cafe.setWorld(data.world);
+            this.walkers.forEach((bot,i)=>{
+                bot.target=data.bots[i];
+                bot.setPosition(bot.target.x,bot.target.y);
             });
-            
-            console.log(`Joined room: ${data.roomName}, Total players: ${data.allPlayers.length}`);
-            this.showNotification(`Joined room: ${data.roomName}`, 'join');
+            this.myPlayer = actor(this,data.playerData,data.playerData.name,true);
+            this.myPlayer.target=data.playerData;
+            if(data.world==='Office') this.guide=officeGuide(this);
+            this.cameras.main.startFollow(this.myPlayer,true);
+            for(const peer of data.allPlayers) this.addOtherPlayer(peer);
+            this.updatePlayerCount(data.allPlayers.length);
+            status.textContent = data.roomName+' · '+(data.world==='Cafe'?'Café':data.world);
         });
 
         // Global announce (join/leave)
         socket.on("announce", (info) => {
-            this.showNotification(info.message, info.type);
+            if(info.playerId!==this.myPlayerId) this.showNotification(info.message, info.type);
             this.addSystemMessage(info.message, info.type);
         });
 
@@ -370,97 +339,67 @@ export class Scene extends Phaser.Scene {
             console.log(`New player joined: ${playerData.id.substr(0,6)}, Total other players: ${this.players.size}`);
         });
 
-        // When existing players are sent (this might be redundant with playerJoined)
-        socket.on("existingPlayers", (playersArray) => {
-            console.log(`Received existing players: ${playersArray.length}`);
-            playersArray.forEach(playerData => {
-                if (playerData.id !== this.myPlayerId && !this.players.has(playerData.id)) {
-                    this.addOtherPlayer(playerData);
+        socket.on("roomError",message=>{
+            status.textContent=message;
+            this.showNotification(message,'leave');
+        });
+        socket.on("positions", data => {
+            const me=data.players.find(p=>p.id===this.myPlayerId);
+            if(!me || !this.myPlayer) return;
+            const inside=!!me.inside;
+            const changed=inside!==(this.worldName==='Restaurant');
+            if(changed){
+                this.waitForRelease=true;
+                this.worldName=inside?'Restaurant':'Roadside';
+                this.map.setTexture(this.worldName).setDisplaySize(width,height);
+                this.workspace.setVisible(!inside);
+                this.dogs.forEach(d=>d.hide());
+                if(inside){
+                    this.street.destroy();
+                    this.street=null;
+                    this.exitSign=this.add.text(360,408,'↓ Street',{
+                        font:'bold 11px monospace',color:'#fff1b9',backgroundColor:'#561b19',padding:{x:5,y:3}
+                    }).setOrigin(0.5).setResolution(3).setDepth(450);
+                }else{
+                    this.exitSign?.destroy();
+                    this.exitSign=null;
+                    this.street=street(this,data.cars,data.signal,this.coins);
                 }
+                status.textContent=this.roomName+' · '+this.worldName;
+                this.cameras.main.flash(230,255,217,155);
+            }
+            for(const target of data.players){
+                const peer=target.id===this.myPlayerId ? this.myPlayer : this.players.get(target.id);
+                if(!peer) continue;
+                const visible=!!target.inside===inside;
+                if(changed || !peer.visible || Math.abs(peer.x-target.x)>width/2)
+                    peer.setPosition(target.x,target.y);
+                peer.visible=visible;
+                peer.target=target;
+            }
+            this.guide?.update();
+            this.street?.sync(data.cars,data.signal);
+            const walkers=inside?data.dining:data.bots;
+            this.walkers.forEach((bot,i)=>{
+                bot.target=walkers[i];
+                if(changed) bot.setPosition(bot.target.x,bot.target.y);
             });
         });
-
-        // When another player moves
-        socket.on("playerMoved", (data) => {
-            const otherPlayer = this.players.get(data.playerId);
-            if (otherPlayer) {
-                // Show movement indicator
-                if (otherPlayer.movementIndicator) {
-                    otherPlayer.movementIndicator.setVisible(true);
-                    // Hide after a short delay
-                    this.time.delayedCall(200, () => {
-                        if (otherPlayer.movementIndicator) {
-                            otherPlayer.movementIndicator.setVisible(false);
-                        }
-                    });
-                }
-                
-                // Smoothly move the other player to new position
-                this.tweens.add({
-                    targets: otherPlayer,
-                    x: data.x,
-                    y: data.y,
-                    duration: 50, // Faster animation for more responsive movement
-                    ease: 'Linear'
-                });
-                
-                // Update name text and movement indicator positions
-                if (otherPlayer.nameText) {
-                    this.tweens.add({
-                        targets: otherPlayer.nameText,
-                        x: data.x,
-                        y: data.y - 30,
-                        duration: 50,
-                        ease: 'Linear'
-                    });
-                }
-                
-                if (otherPlayer.movementIndicator) {
-                    this.tweens.add({
-                        targets: otherPlayer.movementIndicator,
-                        x: data.x + 15,
-                        y: data.y - 15,
-                        duration: 50,
-                        ease: 'Linear'
-                    });
-                }
-            }
-        });
-
-        // When a player leaves
-        socket.on("playerLeft", (playerId) => {
-            const playerSprite = this.players.get(playerId);
-            if (playerSprite) {
-                if (playerSprite.nameText) playerSprite.nameText.destroy();
-                if (playerSprite.movementIndicator) playerSprite.movementIndicator.destroy();
-                playerSprite.destroy();
-                this.players.delete(playerId);
-                this.updatePlayerCount(this.players.size + 1);
-            }
+        socket.on("playerLeft", id => {
+            this.players.get(id)?.destroy();
+            this.players.delete(id);
+            if(this.peerConnections.has(id)) this.removeRemoteVideo(id);
+            this.updatePlayerCount(this.players.size+1);
         });
     }
-    
-    addOtherPlayer(playerData) {
-        const otherPlayer = this.physics.add.sprite(playerData.x, playerData.y, playerData.character);
-        otherPlayer.setScale(0.1); // Smaller character
-        otherPlayer.setCollideWorldBounds(true);
-        
-        // Smaller, cleaner name text
-        const nameText = this.add.text(playerData.x, playerData.y - 20, playerData.id.substr(0, 4), {
-            fontSize: '9px',
-            fill: '#ffffff',
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            padding: { x: 3, y: 1 }
-        });
-        nameText.setOrigin(0.5);
-        
-        // Smaller movement indicator
-        const movementIndicator = this.add.circle(playerData.x + 10, playerData.y - 10, 2, 0x00ff00);
-        movementIndicator.setVisible(false);
-        
-        otherPlayer.nameText = nameText;
-        otherPlayer.movementIndicator = movementIndicator;
-        this.players.set(playerData.id, otherPlayer);
+
+    addOtherPlayer(data) {
+        if(data.id===this.myPlayerId || this.players.has(data.id)) return;
+        const peer = actor(this,data,data.name);
+        peer.visible=!!data.inside===(this.worldName==='Restaurant');
+        peer.displayName=data.name;
+        peer.target = data;
+        this.players.set(data.id,peer);
     }
 
     // --- Video Call UI ---
@@ -611,7 +550,6 @@ export class Scene extends Phaser.Scene {
         videoChatInput.id = 'video-chat-input';
         videoChatInput.type = 'text';
         videoChatInput.placeholder = 'Type a message...';
-        videoChatInput.maxLength = 150;
         videoChatInput.style.cssText = `
             flex: 1;
             padding: 6px 8px;
@@ -687,21 +625,7 @@ export class Scene extends Phaser.Scene {
         });
 
         // Event handlers
-        const sendVideoChat = () => {
-            const message = videoChatInput.value.trim();
-            if (message && this.socket) {
-                this.socket.emit('chatMessage', message);
-                videoChatInput.value = '';
-            }
-        };
-
-        videoChatSend.addEventListener('click', sendVideoChat);
-        videoChatInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') sendVideoChat();
-        });
-
-        videoChatInput.addEventListener('focus', () => { this.input.keyboard.enabled = false; });
-        videoChatInput.addEventListener('blur', () => { this.input.keyboard.enabled = true; });
+        bindChat(videoChatInput,videoChatSend,this.socket);
 
         startBtn.addEventListener('click', async () => {
             startBtn.disabled = true;
@@ -774,7 +698,7 @@ export class Scene extends Phaser.Scene {
             </style>
             <div style="color:#ff4d4d;font-size:12px;margin-bottom:10px;">📹 Video Call</div>
             <div style="color:#9fb0c8;font-size:9px;margin-bottom:14px;">
-                <span style="color:#fff;">${data.playerName}</span> started a video call
+                <span class="caller-name" style="color:#fff;"></span> started a video call
             </div>
             <div style="display:flex;gap:10px;justify-content:center;">
                 <button id="join-call-btn" style="
@@ -802,6 +726,7 @@ export class Scene extends Phaser.Scene {
             </div>
         `;
 
+        invite.querySelector('.caller-name').textContent=data.playerName;
         document.body.appendChild(invite);
 
         // Play notification sound (optional beep)
@@ -967,7 +892,7 @@ export class Scene extends Phaser.Scene {
             // Player name label
             const nameLabel = document.createElement('span');
             nameLabel.className = 'video-name-label';
-            nameLabel.textContent = peerId.substr(0, 6);
+            nameLabel.textContent = this.players.get(peerId)?.displayName || 'Guest';
             nameLabel.style.cssText = 'color:#ff2d2d;font-size:8px;text-shadow:1px 1px 0 #000;';
             wrapper.appendChild(nameLabel);
 
@@ -1133,65 +1058,61 @@ export class Scene extends Phaser.Scene {
         });
     }
 
-    update() {
-        if (!this.myPlayer) {
-            return;
+    update(time,delta) {
+        const player=this.myPlayer;
+        if(!player) return;
+        const blend=Math.min(1,delta/32);
+        this.street?.update(time,delta,blend);
+        const humans=[player,...this.players.values()].filter(p=>p.visible);
+        for(const peer of [...humans,...this.walkers]){
+            peer.walk(Phaser.Math.Linear(peer.x,peer.target.x,blend),
+                Phaser.Math.Linear(peer.y,peer.target.y,blend),time);
         }
-
-        const speed = 150;
-        let isMoving = false;
-
-        this.myPlayer.setVelocity(0);
-
-        if (this.keys.up.isDown) {
-            this.myPlayer.setVelocityY(-speed);
-            isMoving = true;
+        for(const bot of this.walkers){
+            const nearPost=this.street && ((bot.y<192 && Math.abs(bot.x-307)<48) ||
+                (bot.y>263 && Math.abs(bot.x-415)<46));
+            bot.nameTag.visible=!nearPost && !humans.some(p=>Math.abs(p.y-bot.y)<34 &&
+                Math.abs(p.x-bot.x)<(p.nameTag.width+bot.nameTag.width)/2+8);
         }
-        if (this.keys.down.isDown) {
-            this.myPlayer.setVelocityY(speed);
-            isMoving = true;
-        }
-        if (this.keys.left.isDown) {
-            this.myPlayer.setVelocityX(-speed);
-            isMoving = true;
-        }
-        if (this.keys.right.isDown) {
-            this.myPlayer.setVelocityX(speed);
-            isMoving = true;
-        }
-
-        this.movementThrottle += this.game.loop.delta;
-        
-        if (isMoving && this.movementThrottle >= this.MOVEMENT_SEND_RATE && socket) {
-            const distanceMoved = Math.sqrt(
-                Math.pow(this.myPlayer.x - this.lastSentPosition.x, 2) + 
-                Math.pow(this.myPlayer.y - this.lastSentPosition.y, 2)
-            );
-            
-            if (distanceMoved > 3) {
-                socket.emit("playerMove", {
-                    x: Math.round(this.myPlayer.x),
-                    y: Math.round(this.myPlayer.y)
-                });
-                
-                this.lastSentPosition.x = this.myPlayer.x;
-                this.lastSentPosition.y = this.myPlayer.y;
-                this.movementThrottle = 0;
+        this.dogs.forEach(dog=>dog.update(time,blend));
+        const nearDesk=Boolean(player.target.seated && player.target.y>(this.guide?810:340));
+        document.body.classList.toggle('near-lower-desk',nearDesk);
+        const {button}=this.controls;
+        const dog=nearbyDog(player.target,this.walkers.map(w=>w.target));
+        const action=atCounter(this.worldName,player.target)?'Coffee':player.target.seated?'Stand':
+            this.guide && nearbySeat(player.target)?'Sit':dog>=0?'Pet '+this.dogs[dog].name:'Wave';
+        if(button.textContent!==action+' [E]') button.textContent=action+' [E]';
+        let dx=0, dy=0;
+        if(!document.querySelector('dialog[open]') && !document.activeElement.matches('input,textarea')){
+            const {up,down,left,right}=this.keys;
+            const {W,A,S,D}=this.wasd;
+            dx=(right.isDown||D.isDown)-(left.isDown||A.isDown);
+            dy=(down.isDown||S.isDown)-(up.isDown||W.isDown);
+            if(this.controls.dx || this.controls.dy){
+                dx=this.controls.dx;
+                dy=this.controls.dy;
+            }
+            const pointer=this.input.activePointer;
+            if(pointer.isDown && pointer.downElement===this.game.canvas){
+                const goal=this.cameras.main.getWorldPoint(pointer.x,pointer.y);
+                if(Math.hypot(goal.x-player.x,goal.y-player.y)>5){
+                    dx=goal.x-player.x;
+                    dy=goal.y-player.y;
+                }
             }
         }
-
-        if (!isMoving) {
-            this.movementThrottle = 0;
+        // A held key or tap should not carry someone straight back into traffic.
+        if(this.waitForRelease){
+            this.waitForRelease=!!(dx || dy);
+            dx=dy=0;
         }
-
-        // Update name text positions - adjusted for smaller character
-        this.players.forEach((player) => {
-            if (player.nameText) {
-                player.nameText.setPosition(player.x, player.y - 20);
-            }
-            if (player.movementIndicator) {
-                player.movementIndicator.setPosition(player.x + 10, player.y - 10);
-            }
-        });
+        const length=Math.hypot(dx,dy)||1;
+        dx/=length;
+        dy/=length;
+        const last=this.lastDirection;
+        if(dx!==last.dx || dy!==last.dy || ((dx || dy) && time-last.time>120)){
+            socket.emit('direction',{dx,dy});
+            this.lastDirection={dx,dy,time};
+        }
     }
 }

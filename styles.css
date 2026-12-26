@@ -2,7 +2,6 @@ body{
     height: 100vh;
     width: 100vw;
     background-color: black;
-    background-image: url('assets/background.png');
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -254,4 +253,150 @@ body{
         transform: scale(1.1);
         box-shadow: 0 6px 16px rgba(33, 150, 243, 0.6);
     }
+}
+
+#connection {
+    position: fixed;
+    top: 20px;
+    left: 16px;
+    max-width: 36vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: #202538df;
+    color: white;
+    font: bold 14px monospace;
+    padding: 9px;
+    border-radius: 6px;
+}
+@media(max-width:600px){
+    #player-count {padding: 4px;right:10px}
+    #player-count .label {display:none}
+}
+#room-card {max-height: 94dvh; overflow:auto; box-sizing:border-box; width:min(410px,96vw)}
+#worlds {display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:0 0 14px; padding:0; border:0; color:#e5edf9; font: bold 14px monospace}
+#worlds legend {margin:auto; padding:4px 0 10px}
+#worlds label {cursor:pointer; position:relative; border:2px solid #364456; border-radius:6px; overflow:hidden; padding-bottom:5px}
+#worlds label:has(:checked) {border-color:#82edbe; color:#82edbe; background:#183930}
+#worlds label:focus-within {outline:2px solid white}
+#worlds input {position:absolute; right:3px; top:3px; accent-color:#298460}
+#worlds canvas {display:block; width:100%; margin-bottom:5px; pointer-events:none}
+#room-selection #room-card {width:min(450px,96vw); padding:20px}
+#room-card p {line-height:1.55}
+#room-card #room-error:empty {display:none}
+#room-card .room-btn {margin:4px; padding:10px}
+#room-card #movement-help {margin:15px 0 0; font:14px/1.5 monospace; color:#afc1d5}
+body:has(#room-selection:not([style*="display: none"])) :is(#connection,#player-count,#chat-toggle) {visibility:hidden}
+#game-controls {
+    position:fixed; bottom:max(18px,env(safe-area-inset-bottom)); right:16px;
+    display:flex; align-items:center; gap:12px; z-index:900;
+}
+#stick,#action {
+    background:#10223bd9; border:2px solid #fff9; color:white;
+    box-shadow:0 3px 0 #10223b88; border-radius:50px;
+    touch-action:none; user-select:none; cursor:pointer;
+}
+#stick {width:86px;height:86px;display:grid;place-items:center;cursor:grab}
+#stick i {width:34px;height:34px;background:#8cf5cf;border-radius:50%;box-shadow:inset 0 -4px 0 #50b59e}
+#action {padding:13px;font:bold 14px monospace}
+#action:active {background:#265e56}
+@media (max-width:450px) {
+    #game-controls {flex-direction:column-reverse;right:8px;bottom:10px;gap:6px}
+    #stick {width:74px;height:74px}
+}
+
+/* Keep both lower office chairs visible while working. */
+.near-lower-desk #chat-toggle,
+.near-lower-desk #game-controls {
+    bottom: 44%;
+}
+
+#workspace-toggle, #workspace button {
+    background:#192e44; border:1px solid #46607c; border-radius:9px;
+    padding:10px 14px; color:#f4f8ff; font:bold 14px monospace; cursor:pointer;
+}
+#workspace-toggle {position:fixed;left:16px;top:62px;z-index:910;color:#94f7d0}
+#workspace {width:min(360px,84vw);max-height:88dvh;overflow:auto;padding:18px;
+    border:1px solid #4b6579;border-radius:16px;background:#102033;color:#edf6ff;
+    font:14px system-ui,sans-serif;box-shadow:0 16px 60px #07102080;color-scheme:dark}
+#workspace::backdrop {background:#071321ad}
+#workspace header,#workspace footer,#workspace fieldset {display:flex;align-items:center;gap:8px}
+#workspace header {justify-content:space-between;margin-bottom:12px}
+#workspace h2 {font:bold 19px monospace;margin:0}
+#workspace header button {padding:3px 10px;font-size:19px}
+#workspace canvas {display:block;width:100%;border-radius:8px;image-rendering:pixelated}
+#workspace form {display:grid;gap:12px;margin-top:12px}
+#workspace fieldset {padding:0;border:0;margin:0;min-width:0}
+#workspace label,#workspace legend {font-weight:600;color:#bed1e6;font-size:13px}
+#workspace legend {margin-bottom:6px;padding:0}
+#workspace input[name=title],#workspace select {width:100%;box-sizing:border-box;background:#0a1726;
+    border:1px solid #38516d;padding:9px;color:white;border-radius:8px;display:block;margin-top:5px;font-size:15px}
+#workspace fieldset label {flex:1;position:relative;cursor:pointer}
+#workspace input[type=radio] {position:absolute;opacity:0;inset:0;cursor:pointer}
+#workspace span {display:block;background:#1e364d;padding:8px 0;min-height:16px;border-radius:6px;text-align:center}
+#workspace input:checked+span {outline:2px solid white;outline-offset:1px;color:white}
+#workspace input:focus-visible+span {box-shadow:0 0 0 5px #5299c9}
+#workspace p {font-size:13px;color:#c4d1e5;margin:0}
+#workspace #apply {background:#83edc5;color:#102033;flex:1}
+#workspace button:disabled {opacity:.55;cursor:default}
+@media(max-width:600px){
+    #workspace-toggle {left:6px;font-size:11px;padding:8px 6px;top:95px}
+    #workspace canvas {max-height:23vh;object-fit:contain}
+}
+.message-text {white-space:pre-wrap;overflow-wrap:anywhere}
+#room-card>label {display:block;font:14px monospace;color:#cce0ed;margin:0 0 5px}
+.in-cafe #video-controls {top:auto!important;bottom:10px}
+#coffee-order {width:min(310px,78vw);padding:22px;background:#173f36;color:#fff9e4;
+    border:6px solid #9b6037;border-radius:12px;font:15px monospace}
+#coffee-order::backdrop {background:#08162699}
+#coffee-order h2 {margin:0;color:#ffe1a4}
+#coffee-order button {cursor:pointer;font:bold 16px monospace;color:#fff9e4;
+    background:none;border:1px solid #fff6;border-radius:6px;padding:8px}
+#coffee-order>button {float:right}
+#coffee-order div button {display:block;white-space:pre;width:100%;margin:9px 0}
+#coffee-order button:enabled:hover {background:#316853}
+#coffee-order small {display:block;margin-top:16px;color:#ffe1a4}
+
+#road-status {
+    position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    padding:9px 15px;border:2px solid #526383;border-radius:10px;background:#10182ef2;
+    color:white;text-align:center;font:14px monospace;pointer-events:none;
+}
+#road-status b {margin-left:18px;color:#ffdb73}
+#road-status div {margin-top:5px;font:13px system-ui,sans-serif}
+#road-status.ticket {border-color:#ff9385;background:#461f2ef2}
+@media(max-width:780px){
+    #road-status {width:min(290px,60vw);bottom:100px;padding:5px;font-size:12px}
+    #road-status div {font-size:11px}
+}
+
+#floor-plan,#office-map button,#chat-scope {
+    background:#142b40;color:#f6fbff;border:1px solid #527083;border-radius:8px;
+    font:bold 14px monospace;padding:9px 13px;cursor:pointer;
+}
+#floor-plan {position:fixed;left:16px;top:108px;z-index:910}
+#floor-plan kbd {color:#9af3ce;padding:1px 4px;border:1px solid #608987;border-radius:4px}
+#office-map {width:min(1040px,90vw,124vh);background:#102236;color:#edf7ff;
+    padding:15px;border:1px solid #506a7d;border-radius:15px;font:14px system-ui,sans-serif}
+#office-map::backdrop {background:#081222cc}
+#office-map header,#office-map footer {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#office-map h2 {font: bold 18px monospace;margin:0 auto 0 0}
+#office-map header button {padding:3px 9px;font-size:19px}
+#office-map .floor {position:relative;margin:12px 0}
+#office-map img {display:block;width:100%;border-radius:6px}
+#office-map .floor button,#office-map i {position:absolute;transform:translate(-50%,-50%)}
+#office-map .floor button {font-size:clamp(10px,1.3vw,15px);padding:6px 9px;
+    white-space:nowrap;border:1px solid #eefdf7;box-shadow:0 3px 4px #0a142966}
+#office-map button:is(:hover,:focus-visible),#floor-plan:hover {background:#235954}
+#office-map i {width:10px;height:10px;background:white;border:2px solid #152138;
+    border-radius:50%;box-shadow:0 0 0 2px white;pointer-events:none}
+#office-map i.you {background:#48edaf;box-shadow:0 0 0 3px #48edaf}
+#office-map footer span:first-child {margin-right:auto}
+#office-map .key {color:#62f4bb}
+#chat-scope {margin:8px 12px}
+.chat-sidebar {max-width:100vw}
+@media(max-width:600px){
+    #floor-plan {top:134px;left:6px;font-size:11px;padding:8px}
+    #office-map .floor button {padding:4px}
+    #office-map {padding:10px}
+    #office-map footer {font-size:12px}
 }

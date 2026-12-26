@@ -1,3 +1,9 @@
+import {routeTo} from './office-route.js';
+import {inConversation,officeArea} from '../public/office.js';
+import {traffic,createSignal,signalState} from './traffic.js';
+import {validateMessage} from '../public/chat.js';
+import {advance,sitTogether,createWalkers,pedestrians,positions,tickMs,customize,setups} from './movement.js';
+import { spawn, startingCoins, worlds, menu, atCounter, nearbyDog } from '../public/world.js';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -5,6 +11,13 @@ import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
 
 const app = express();
+const root = fileURLToPath(new URL('../', import.meta.url));
+app.use('/public', express.static(path.join(root, 'public')));
+for (const file of ['index.html','main.js','scene.js','styles.css']) {
+    app.get('/' + file, (_, res) => res.sendFile(path.join(root, file)));
+}
+app.get('/', (_, res) => res.sendFile(path.join(root, 'index.html')));
+app.get('/phaser.js', (_, res) => res.sendFile(path.join(root, 'node_modules/phaser/dist/phaser.min.js')));
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
@@ -25,53 +38,55 @@ const io = new Server(server, {
 
 
 
-// Store all connected players (by room)
-const rooms = new Map(); // roomName -> Map(playerId -> playerData)
+const rooms = new Map();
+setInterval(()=>{
+    for(const [name,room] of rooms){
+        advance(room,Date.now(),(id,ticket)=>io.sockets.sockets.get(id)?.emit('ticket',ticket));
+        io.to(name).volatile.emit('positions',positions(room));
+    }
+},tickMs).unref();
 
-function getOrCreateRoom(roomName) {
+function getOrCreateRoom(roomName, world) {
     if (!rooms.has(roomName)) {
-        rooms.set(roomName, new Map());
+        if(!worlds.includes(world)) world='Seaside';
+        rooms.set(roomName, {
+            world,
+            cars:world==='Roadside'?traffic():undefined,
+            signal:world==='Roadside'?createSignal():undefined,
+            dining:world==='Roadside'?createWalkers('Restaurant'):undefined,
+            walkers:createWalkers(world),
+            routes:new Map(),
+            inputs:new Map(),
+            players: new Map()
+        });
     }
     return rooms.get(roomName);
-}
-
-function getPlayersInRoom(roomName) {
-    const room = rooms.get(roomName);
-    return room ? Array.from(room.values()) : [];
 }
 
 io.on("connection", (socket) => {
     console.log(`Socket ${socket.id.substr(0,6)} connected from ${socket.handshake.address}`);
     
     let currentRoom = null;
+    let displayName;
 
     // Handle room join
     socket.on("joinRoom", (data) => {
-        const roomName = data.room || 'default-room';
-        currentRoom = roomName;
-        
-        // Join the socket.io room
+        if (currentRoom) return;
+        const roomName = typeof data?.room === 'string' && data.room || 'default-room';
+        const room=getOrCreateRoom(roomName,data?.world);
+        const {players:roomPlayers,world,walkers}=room;
+        const start=spawn([...roomPlayers.values(),...pedestrians(walkers)],world);
+        if(!start) return socket.emit('roomError','Room full. Choose another room.');
+        currentRoom=roomName;
         socket.join(roomName);
-        console.log(`Player ${socket.id.substr(0,6)} joining room: ${roomName}`);
-        
-        // Get or create room players map
-        const roomPlayers = getOrCreateRoom(roomName);
-        
-        // Generate a random starting position
-        const startingPosition = {
-            x: Math.random() * 1800 + 100,
-            y: Math.random() * 900 + 100
-        };
-        
-        // Create new player object
-        const newPlayer = {
-            id: socket.id,
-            x: startingPosition.x,
-            y: startingPosition.y,
-            character: ['character', 'character2', 'character3'][roomPlayers.size % 3],
-            room: roomName
-        };
-        
+        const raw=typeof data?.name==='string'?data.name:'';
+        const base=Array.from(raw.replace(/[\p{Cc}\p{Cf}]/gu,'').trim()).slice(0,16).join('') || 'Guest '+(start.slot+1);
+        const taken=new Set([...roomPlayers.values()].map(p=>p.name.toLowerCase()));
+        displayName=base;
+        for(let n=2;taken.has(displayName.toLowerCase());n++) displayName=base+' '+n;
+        const newPlayer={id:socket.id,...start,name:displayName,room:roomName};
+
+        if(room.signal) newPlayer.coins=startingCoins;
         // Add player to room
         roomPlayers.set(socket.id, newPlayer);
         
@@ -79,6 +94,11 @@ io.on("connection", (socket) => {
         socket.emit("playerJoined", {
             playerId: socket.id,
             playerData: newPlayer,
+            cars:room.cars,
+            signal:room.signal && signalState(room.signal),
+            bots: positions(room).bots,
+            setups: setups(room),
+            world,
             allPlayers: Array.from(roomPlayers.values()),
             roomName: roomName
         });
@@ -92,44 +112,113 @@ io.on("connection", (socket) => {
         io.in(roomName).emit("announce", {
             type: "join",
             playerId: socket.id,
-            message: `Player ${socket.id.substr(0,6)} joined the room`
+            message: `${displayName} joined the room`
         });
         
-        // Send existing players
-        socket.emit("existingPlayers", Array.from(roomPlayers.values()));
+
     });
     
-    // Handle player movement
-    socket.on("playerMove", (data) => {
-        if (!currentRoom) return;
-        
-        const roomPlayers = rooms.get(currentRoom);
-        if (roomPlayers && roomPlayers.has(socket.id)) {
-            const player = roomPlayers.get(socket.id);
-            player.x = data.x;
-            player.y = data.y;
-            
-            socket.to(currentRoom).emit("playerMoved", {
-                playerId: socket.id,
-                x: data.x,
-                y: data.y,
-                character: player.character
-            });
+    socket.on('workspace',(setup,reply)=>{
+        const room=rooms.get(currentRoom);
+        if(!room || typeof reply!=='function') return;
+        const player=room.players.get(socket.id);
+        room.routes.delete(socket.id);
+        if(player.inside) return reply('Return to the street to edit your stall.');
+        if(setup===null){
+            delete player.setup;
+            player.seated=false;
+            player.leaving=true;
+        }else{
+            const error=customize(room,socket.id,setup);
+            if(error) return reply(error);
+        }
+        io.to(currentRoom).emit('workspaces',setups(room));
+        reply(null);
+    });
+
+    socket.on('walkTo',(name,reply)=>{
+        const room=rooms.get(currentRoom);
+        if(room?.world!=='Office' || typeof name!=='string' || typeof reply!=='function') return;
+        const player=room.players.get(socket.id);
+        const path=routeTo(player,name,[...room.players.values(),...pedestrians(room.walkers)]);
+        if(!path) return reply('That route is blocked. Try again in a moment.');
+        room.inputs.delete(player.id);
+        room.routes.set(player.id,{name,path});
+        player.released=true;
+        reply(null);
+    });
+
+    socket.on("direction", data => {
+        if(!currentRoom || !Number.isFinite(data?.dx) || !Number.isFinite(data.dy)) return;
+        if(Math.abs(data.dx)>1 || Math.abs(data.dy)>1) return;
+        const room=rooms.get(currentRoom);
+        if(!data.dx && !data.dy) room.players.get(socket.id).released=true;
+        else room.routes.delete(socket.id);
+        room.inputs.set(socket.id,{dx:data.dx,dy:data.dy,time:Date.now()});
+    });
+
+    socket.on('coffee',(index,reply)=>{
+        const room=rooms.get(currentRoom);
+        const player=room?.players.get(socket.id);
+        if(!player || typeof reply!=='function') return;
+        if(!atCounter(room.world,player)) return reply('Walk up to the café counter.');
+        if(index===null){
+            delete player.drink;
+            return reply(null);
+        }
+        if(!Number.isInteger(index) || !menu[index]) return reply('Choose a drink.');
+        if(player.drink) return reply('Finish your drink first.');
+        player.drink=menu[index].name;
+        reply(null);
+    });
+
+    socket.on('action',()=>{
+        const player=rooms.get(currentRoom)?.players.get(socket.id);
+        if(!player) return;
+        rooms.get(currentRoom).routes.delete(player.id);
+        if(player.seated){
+            player.seated=false;
+            player.leaving=true;
+        }else{
+            const room=rooms.get(currentRoom);
+            if(sitTogether(room,player)) return;
+            const walkers=player.inside?room.dining:room.walkers;
+            const index=nearbyDog(player,walkers);
+            if(index<0) return io.to(currentRoom).emit('wave',socket.id);
+            const bot=walkers[index];
+            if(bot.pauseUntil>Date.now()) return;
+            bot.pauseUntil=Date.now()+1600;
+            const before=player.friends||0;
+            player.friends=before|(1<<index);
+            io.to(currentRoom).emit('pet',{id:socket.id,index,inside:player.inside,unlocked:before!==3 && player.friends===3});
         }
     });
-    
+
     // Handle chat messages
-    socket.on("chatMessage", (message) => {
-        if (!message || message.trim() === "" || !currentRoom) return;
-        
+    socket.on("chatMessage", (value,ack) => {
+        const reply=typeof ack==='function'?ack:()=>{};
+        if(!currentRoom) return reply({error:'Join a room before sending.'});
+        const room=rooms.get(currentRoom);
+        const local=value?.scope==='nearby';
+        if(local && room.world!=='Office') return reply({error:'Nearby chat is only available in the office.'});
+        const {message,error}=validateMessage(local?value.message:value);
+        if(error) return reply({error});
+
         const chatData = {
             playerId: socket.id,
-            playerName: socket.id.substr(0, 6),
-            message: message.trim(),
+            playerName: displayName,
+            message,
             timestamp: Date.now()
         };
         
-        io.in(currentRoom).emit("chatMessage", chatData);
+        if(local){
+            const sender=room.players.get(socket.id);
+            chatData.area=officeArea(sender);
+            const listeners=[...room.players.values()].filter(peer=>inConversation(sender,peer));
+            if(listeners.length===1) return reply({error:'Nobody nearby yet. Move closer or choose Everyone.'});
+            for(const peer of listeners) io.sockets.sockets.get(peer.id)?.emit('chatMessage',chatData);
+        }else io.in(currentRoom).emit("chatMessage", chatData);
+        reply({ok:true});
     });
     
     // Get room status
@@ -141,13 +230,13 @@ io.on("connection", (socket) => {
         
         const roomInfo = io.sockets.adapter.rooms.get(currentRoom);
         const playersInRoom = roomInfo ? roomInfo.size : 0;
-        const roomPlayers = rooms.get(currentRoom);
+        const roomPlayers = rooms.get(currentRoom)?.players;
         
         socket.emit("roomStatus", {
             roomName: currentRoom,
             playersInRoom: playersInRoom,
             totalPlayersTracked: roomPlayers ? roomPlayers.size : 0,
-            playersList: roomPlayers ? Array.from(roomPlayers.keys()).map(id => id.substr(0, 6)) : []
+            playersList: roomPlayers ? Array.from(roomPlayers.values(),p=>p.name) : []
         });
     });
     
@@ -156,9 +245,13 @@ io.on("connection", (socket) => {
         console.log(`Socket ${socket.id.substr(0,6)} disconnected`);
         
         if (currentRoom) {
-            const roomPlayers = rooms.get(currentRoom);
+            const roomPlayers = rooms.get(currentRoom)?.players;
             if (roomPlayers) {
+                const customized=roomPlayers.get(socket.id)?.setup;
                 roomPlayers.delete(socket.id);
+                if(customized) io.to(currentRoom).emit('workspaces',setups(rooms.get(currentRoom)));
+                rooms.get(currentRoom).routes.delete(socket.id);
+                rooms.get(currentRoom).inputs.delete(socket.id);
                 
                 // Clean up empty rooms
                 if (roomPlayers.size === 0) {
@@ -172,7 +265,7 @@ io.on("connection", (socket) => {
             io.in(currentRoom).emit("announce", {
                 type: "leave",
                 playerId: socket.id,
-                message: `Player ${socket.id.substr(0,6)} left the room`
+                message: `${displayName} left the room`
             });
         }
     });
@@ -188,7 +281,7 @@ io.on("connection", (socket) => {
             
             socket.to(currentRoom).emit('videoCallInvite', {
                 from: socket.id,
-                playerName: socket.id.substr(0, 6),
+                playerName: displayName,
                 timestamp: Date.now()
             });
         }
@@ -200,7 +293,7 @@ io.on("connection", (socket) => {
         if (currentRoom) {
             socket.to(currentRoom).emit('videoCallEnded', {
                 from: socket.id,
-                playerName: socket.id.substr(0, 6)
+                playerName: displayName
             });
         }
     });
