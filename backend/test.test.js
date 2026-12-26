@@ -1,5 +1,5 @@
-import { jest } from '@jest/globals';
-const { SessionStore, createSocketIOMiddleware } = require('../socketio-debug');
+import {describe, beforeEach, test, expect} from 'vitest';
+import {SessionStore, createSocketIOMiddleware} from '../socketio-debug.js';
 
 describe('Socket.IO Middleware', () => {
   let sessionStore;

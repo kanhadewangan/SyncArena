@@ -1,6 +1,5 @@
 .env
 
-package-lock.json
 node_modules
 .DS_Store
 .vscode
@@ -21,3 +20,4 @@ yarn-error.log
 *.pem
 *.log
 *.tsbuildinfo
+.agents/skills/creative-studio/

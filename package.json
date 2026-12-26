@@ -8,7 +8,8 @@
     "start": "node ./backend/index.js",
     "dev": "NODE_ENV=development node ./backend/index.js",
     "build": "echo \"skip build\"",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest run",
+    "animation:compile": "node animation/compile.mjs"
   },
   "keywords": [],
   "author": "",
@@ -17,6 +18,7 @@
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
+    "phaser": "^3.90.0",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
     "vitest": "^4.0.15"

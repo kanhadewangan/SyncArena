@@ -1,4 +1,5 @@
-const io = require('socket.io')(8080, {
+import { Server } from 'socket.io';
+const io = new Server(8080, {
   cors: {
     origin: ['http://127.0.0.1:5500', 'http://localhost:5500'],
     methods: ['GET', 'POST'],
@@ -12,10 +13,10 @@ const io = require('socket.io')(8080, {
   // ...existing options...
 });
 
-const {
+import {
   SessionStore,
   createSocketIOMiddleware
-} = require('./socketio-debug');
+} from './socketio-debug.js';
 
 const sessionStore = new SessionStore();
 const middleware = createSocketIOMiddleware(sessionStore);

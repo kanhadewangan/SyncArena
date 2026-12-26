@@ -45,7 +45,7 @@
 			font-size: 10px;
 			margin: 0 0 12px;
 		}
-		#room-input {
+		#display-name, #room-input {
 			width: 100%;
 			padding: 10px;
 			margin-bottom: 12px;
@@ -94,7 +94,7 @@
 	</style>
 </head>
 <body>
-	<!-- Player Count Indicator -->
+	<div id="connection">Connecting…</div>
 	<div id="player-count">
 		<span class="icon">👥</span>
 		<span id="player-count-number">0</span>
@@ -113,7 +113,11 @@
 			<h3>💬 Chat</h3>
 			<button id="chat-close" class="chat-close-btn">✕</button>
 		</div>
-		<div id="chat-messages"></div>
+		<select id="chat-scope" aria-label="Send messages to" hidden>
+            <option value="everyone">Everyone in the office</option>
+            <option value="nearby">Nearby</option>
+        </select>
+        <div id="chat-messages"></div>
 		<div id="chat-input-container">
 			<input type="text" id="chat-input" placeholder="Type a message..." maxlength="200">
 			<button id="chat-send">Send</button>
@@ -124,14 +128,24 @@
 	<div id="room-selection">
 		<div id="room-card">
 			<h1>🎮 Multiplayer Town</h1>
-			<p>Enter a room name to create or join:</p>
+			<label for="display-name">Display name</label>
+            <input id="display-name" maxlength="16" placeholder="Your name" autocomplete="nickname">
+            <label for="room-input">Room name</label>
 			<input type="text" id="room-input" placeholder="e.g. my-room-123" maxlength="30" autocomplete="off">
-			<div>
-				<button class="room-btn primary" id="create-room">Create Room</button>
+			<fieldset id="worlds">
+                <legend>World for a new room</legend>
+                <label><input type="radio" name="world" value="Office"><span>Office</span></label>
+                <label><input type="radio" name="world" value="Cafe"><span>Café</span></label>
+                <label><input type="radio" name="world" value="Roadside"><span>Roadside</span></label>
+                <label><input type="radio" name="world" value="Seaside" checked><span>Seaside</span></label>
+            </fieldset>
+            <p>Existing rooms keep their world.</p>
+            <div>
+                <button class="room-btn primary" id="create-room">Create Room</button>
 				<button class="room-btn secondary" id="join-room">Join Room</button>
 			</div>
 			<p id="room-error"></p>
-			<p style="margin-top:16px;font-size:9px;color:#556">Or leave empty for random room</p>
+			<p id="movement-help">Leave blank for a random room<br>Move with WASD, arrows or hold to walk</p>
 		</div>
 	</div>
 
@@ -145,15 +159,16 @@
 	</script>
 </body>
 
-<!-- External libs -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.90.0/phaser.min.js" integrity="sha512-/tJYyDCrI7hnHWp45P189aOwPa6lTREosRhlxEIqx8skB4A3a3rD3iz4o335SJd4sORqjVHw5y1S2hq4hciwLw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<script src="/phaser.js"></script>
+<script src="/socket.io/socket.io.js"></script>
 
 <!-- Room selection logic -->
 <script>
 	(function () {
 		const overlay = document.getElementById('room-selection');
 		const roomInput = document.getElementById('room-input');
+        const displayName = document.getElementById('display-name');
+        try { displayName.value=localStorage.getItem('syncarena.displayName')||''; } catch {}
 		const createBtn = document.getElementById('create-room');
 		const joinBtn = document.getElementById('join-room');
 		const errorEl = document.getElementById('room-error');
@@ -185,10 +200,13 @@
 			createBtn.disabled = true;
 			joinBtn.disabled = true;
 			roomInput.disabled = true;
+            window.playerName=displayName.value.trim();
+            try { localStorage.setItem('syncarena.displayName',window.playerName); } catch {}
 			errorEl.textContent = '';
 
 			// Expose selection globally
-			window.selectedRoom = roomName;
+			window.selectedWorld = document.querySelector('input[name=world]:checked').value;
+            window.selectedRoom = roomName;
 			window.selectedMode = mode; // 'create' or 'join'
 
 			// Dispatch event for main.js / scene.js
